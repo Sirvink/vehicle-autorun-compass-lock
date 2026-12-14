@@ -51,16 +51,18 @@ import org.gotti.wurmunlimited.modsupport.console.ModConsole;
 public class HeadingLockMod implements WurmClientMod, Initable, Configurable, ConsoleListener, Versioned {
 
     private static final Logger LOG = Logger.getLogger(HeadingLockMod.class.getName());
-    private static final String VERSION = "1.1";
+    private static final String VERSION = "1.2";
     private static final String[] NAMES = { "North", "North-East", "East", "South-East",
             "South", "South-West", "West", "North-West" };
 
     // Settings (headinglock.properties)
     private boolean enabled = true;
     private long doubleTapMs = 350;
-    private boolean includeBoats = false;
+    private boolean includeBoats = true;
     private boolean showMessages = true;
     private boolean autorunOnLock = true;
+    /** Boats: steer slightly into the wind so the track over the water stays on the compass line. */
+    private boolean boatHoldTrack = true;
     /** Below this many degrees off target the last fraction is set directly. */
     private float snapWindow = 1.5f;
 
@@ -71,6 +73,8 @@ public class HeadingLockMod implements WurmClientMod, Initable, Configurable, Co
     private volatile boolean statusRequested;
     /** Autorun should be switched on once the forward key is let go. */
     private volatile boolean autorunPending;
+    /** Wind conditions the current boat aim was worked out for. */
+    private float windKey = Float.NaN;
 
     /** The loaded mod. The patched client code calls into it through this field. */
     public static volatile HeadingLockMod INSTANCE;
@@ -207,6 +211,7 @@ public class HeadingLockMod implements WurmClientMod, Initable, Configurable, Co
         if (request) {
             float target = lock.engage(mc.getVehicleRotation());
             message(hud, "Heading locked: " + describe(target));
+            windKey = Float.NaN;
             autorunPending = autorunOnLock;
         }
 
@@ -222,11 +227,41 @@ public class HeadingLockMod implements WurmClientMod, Initable, Configurable, Co
             return MovementChecker.buildBitmap(forward, back, left, right);
         }
 
-        HeadingLock.Step step = lock.step(mc.getVehicleRotation(), forward || back, snapWindow);
+        boolean boat = mc.commandingBoat;
+        if (boat) {
+            updateBoatAim(mc, forward);
+        }
+        // Boats turn 1 degree per tick, so they can get within half a degree with
+        // ordinary turn input before the last fraction is set.
+        HeadingLock.Step step = lock.step(mc.getVehicleRotation(), forward || back || boat,
+                boat ? 0.5f : snapWindow);
         if (step.setExact) {
-            mc.setVehicleRotation(lock.getTarget());
+            mc.setVehicleRotation(lock.getAim());
         }
         return MovementChecker.buildBitmap(forward, back, step.turnLeft, step.turnRight);
+    }
+
+    /**
+     * Works out which heading makes a boat's track over the water follow the
+     * locked compass line, using the same wind sums as the game. This is only
+     * redone when the wind (or forward/autorun) changes, so the aim is steady
+     * and the boat does not weave.
+     */
+    private void updateBoatAim(MovementChecker mc, boolean forward) {
+        float key = mc.getWindRotation() * 31f + mc.getWindStrength() * 7f + mc.getWindImpact() * 3f
+                + mc.diffWindX * 11f + mc.diffWindY * 13f + mc.getMountSpeed() * 17f + (forward ? 1f : 0f);
+        if (key == windKey) {
+            return;
+        }
+        windKey = key;
+        float target = lock.getTarget();
+        if (!boatHoldTrack) {
+            lock.setAim(target);
+            return;
+        }
+        float aim = BoatCourse.aimFor(target, forward ? mc.getMountSpeed() : 0f, mc.getWindRotation(),
+                mc.getWindStrength(), mc.getWindImpact(), mc.diffWindX, mc.diffWindY);
+        lock.setAim(aim);
     }
 
     // --------------------------------------------------------------- helpers
@@ -255,8 +290,10 @@ public class HeadingLockMod implements WurmClientMod, Initable, Configurable, Co
         includeBoats = Boolean.parseBoolean(p.getProperty("includeBoats", Boolean.toString(includeBoats)));
         showMessages = Boolean.parseBoolean(p.getProperty("showMessages", Boolean.toString(showMessages)));
         autorunOnLock = Boolean.parseBoolean(p.getProperty("autorunOnLock", Boolean.toString(autorunOnLock)));
+        boatHoldTrack = Boolean.parseBoolean(p.getProperty("boatHoldTrack", Boolean.toString(boatHoldTrack)));
         LOG.info("Vehicle Auto-Run Compass Lock: enabled=" + enabled + " doubleTapMs=" + doubleTapMs
-                + " includeBoats=" + includeBoats + " showMessages=" + showMessages + " autorunOnLock=" + autorunOnLock);
+                + " includeBoats=" + includeBoats + " showMessages=" + showMessages + " autorunOnLock=" + autorunOnLock
+                + " boatHoldTrack=" + boatHoldTrack);
     }
 
     @Override

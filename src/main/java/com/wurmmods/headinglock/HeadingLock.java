@@ -27,10 +27,13 @@ public final class HeadingLock {
 
     private boolean locked;
     private float target;
+    /** The heading actually held. Same as target, except boats may crab into the wind. */
+    private float aim;
 
     /** Locks onto the 45-degree heading nearest to the current one and returns it. */
     public float engage(float currentHeading) {
         target = nearest45(currentHeading);
+        aim = target;
         locked = true;
         return target;
     }
@@ -47,6 +50,14 @@ public final class HeadingLock {
         return target;
     }
 
+    public float getAim() {
+        return aim;
+    }
+
+    public void setAim(float aim) {
+        this.aim = normalize(aim);
+    }
+
     /**
      * Decides this tick's input. While more than {@code snapWindow} degrees off,
      * it turns with the game's normal turn step (only while moving, since a
@@ -58,7 +69,7 @@ public final class HeadingLock {
         if (!locked) {
             return HOLD;
         }
-        float diff = signedDiff(target, currentHeading);
+        float diff = signedDiff(aim, currentHeading);
         if (Math.abs(diff) <= snapWindow) {
             return diff == 0f ? HOLD : SET;
         }

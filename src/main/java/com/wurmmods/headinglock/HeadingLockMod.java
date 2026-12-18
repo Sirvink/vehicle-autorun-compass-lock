@@ -51,7 +51,7 @@ import org.gotti.wurmunlimited.modsupport.console.ModConsole;
 public class HeadingLockMod implements WurmClientMod, Initable, Configurable, ConsoleListener, Versioned {
 
     private static final Logger LOG = Logger.getLogger(HeadingLockMod.class.getName());
-    private static final String VERSION = "1.2";
+    private static final String VERSION = "1.2.1";
     private static final String[] NAMES = { "North", "North-East", "East", "South-East",
             "South", "South-West", "West", "North-West" };
 
@@ -124,9 +124,15 @@ public class HeadingLockMod implements WurmClientMod, Initable, Configurable, Co
             public void edit(MethodCall m) throws CannotCompileException {
                 if (m.getClassName().equals("com.wurmonline.shared.util.MovementChecker")
                         && m.getMethodName().equals("buildBitmap")) {
-                    m.replace("$_ = " + CALL + ".tickStatic(this.movementChecker, "
+                    // Keep a real buildBitmap call in gametick (fed with our bits) instead
+                    // of replacing it outright. Other mods that wrap the same call, such as
+                    // Sklo Graphics' hold-X align, find nothing to hook if it is gone, and
+                    // the mod loader patches mods in alphabetical order, so "headinglock"
+                    // goes before "skloGraphics".
+                    m.replace("{ byte _hl = " + CALL + ".tickStatic(this.movementChecker, "
                             + "this.isCarrierController && this.carrierCreature != null, "
-                            + "this.worldused.getHud(), $1, $2, $3, $4);");
+                            + "this.worldused.getHud(), $1, $2, $3, $4);"
+                            + " $_ = $proceed((_hl & 1) != 0, (_hl & 2) != 0, (_hl & 4) != 0, (_hl & 8) != 0); }");
                     count[0]++;
                 }
             }
